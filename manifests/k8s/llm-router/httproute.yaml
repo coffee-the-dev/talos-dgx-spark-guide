@@ -1,0 +1,35 @@
+# Gateway API HTTPRoute for the keyless-LAN OpenAI-compatible router.
+#
+# Security warning: this router injects the internal LiteLLM master key for
+# clients hitting allowlisted inference paths. Restrict the Gateway listener to
+# trusted LAN subnets (or add client auth at the Gateway) before exposing it
+# outside a private home network.
+#
+# Pair with a Gateway SnippetsFilter (see
+# manifests/k8s/serving-single-node/snippets-filter.yaml) if your ingress
+# controller buffers upstream SSE responses.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: llm-router
+  namespace: llm
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: main
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - ai.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: llm-router
+          port: 4001
+          weight: 1

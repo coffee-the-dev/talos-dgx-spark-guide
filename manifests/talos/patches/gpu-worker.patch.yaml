@@ -1,0 +1,101 @@
+# Generic Talos machine-config patch for an NVIDIA GPU worker node.
+# Apply on top of a generated worker.yaml:
+#   talosctl apply-config -n <NODE_IP> --insecure \
+#     --file worker.yaml \
+#     --config-patch @manifests/talos/patches/gpu-worker.patch.yaml
+#
+# Replace <SCHEMATIC_ID> with the ID returned by Image Factory for
+# manifests/talos/schematics/gpu-x86_64-open.yaml (or gpu-x86_64-nonfree.yaml)
+# and <TALOS_VERSION> with your cluster version (for example v1.14.1).
+machine:
+  install:
+    # Verify target disk in maintenance mode:
+    #   talosctl -n <MAINT_IP> --insecure get disks
+    disk: /dev/nvme0n1
+    # The installer image must use the same schematic ID as the boot ISO so the
+    # installed OS retains the NVIDIA extensions.
+    image: factory.talos.dev/metal-installer/<SCHEMATIC_ID>:<TALOS_VERSION>
+    # Set wipe: true only for the initial install on a disk with old partitions.
+    # Switch back to false after provisioning so future config applies stay safe.
+    wipe: false
+  kubelet:
+    extraMounts:
+      # Expose /var/mnt/<user-volume> (such as /var/mnt/models) to hostPath pods.
+      - destination: /var/mnt
+        type: bind
+        source: /var/mnt
+        options: [bind, rshared, rw]
+    extraConfig:
+      # Pair with SwapVolumeConfig below so host CPU pages can swap while pinned
+      # GPU allocations stay resident in RAM.
+      failSwapOn: false
+      memorySwap:
+        swapBehavior: LimitedSwap
+  network:
+    # Pin static external (or router) DNS on the host so Talos boot and
+    # containerd image pulls stay independent of in-cluster CoreDNS.
+    nameservers:
+      - 1.1.1.1
+      - 9.9.9.9
+  sysctls:
+    # Disable proactive kernel memory compaction to avoid multi-second decode
+    # stalls under memory pressure on high-RAM and unified-memory hosts.
+    vm.compaction_proactiveness: "0"
+  kernel:
+    modules:
+      - name: nvidia
+      - name: nvidia_uvm
+      - name: nvidia_modeset
+      - name: nvidia_drm
+        parameters: [modeset=1]
+  nodeLabels:
+    accelerator: nvidia-gpu
+    hardware.nvidia.com/gpu: "true"
+    ai.homelab/models-volume: "true"
+  # Keep general workloads off dedicated GPU workers. Talos applies nodeTaints
+  # only on initial join; update taints with kubectl on already-joined nodes.
+  nodeTaints:
+    nvidia.com/gpu: present:NoSchedule
+---
+# Cap /var (EPHEMERAL) so container layers and caches cannot fill the NVMe.
+# Applied only when EPHEMERAL is first provisioned.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  maxSize: 500GiB
+---
+# Dedicated XFS volume for model weights, mounted at /var/mnt/models.
+# Fixed size prevents competition with EPHEMERAL during initial provisioning.
+# Adjust minSize/maxSize to fit your NVMe alongside EPHEMERAL and swap.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: models
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 1TiB
+  maxSize: 1TiB
+filesystem:
+  type: xfs
+---
+# Optional swap partition paired with kubelet LimitedSwap above.
+# Applied only at initial provisioning.
+apiVersion: v1alpha1
+kind: SwapVolumeConfig
+name: swap
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 32GiB
+  maxSize: 32GiB
+---
+# Raise RLIMIT_MEMLOCK to unlimited for all CRI containers on GPU/RDMA nodes.
+apiVersion: v1alpha1
+kind: CRIBaseRuntimeSpecConfig
+overrides:
+  process:
+    rlimits:
+      - type: RLIMIT_MEMLOCK
+        soft: 18446744073709551615
+        hard: 18446744073709551615

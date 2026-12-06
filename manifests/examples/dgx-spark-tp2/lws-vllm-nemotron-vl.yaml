@@ -1,0 +1,354 @@
+# Nemotron 3.5 Super VL 120B-A12B NVFP4 on 2x NVIDIA DGX Spark (GB10) with
+# stock upstream vLLM v0.34.0 (LeaderWorkerSet, size 2, TP=2 over NCCL/RoCEv2).
+# Parked at replicas: 0 by default; switch with
+# manifests/examples/dgx-spark-tp2/switch-model.sh nemotron.
+#
+# Demonstrates the clean upstream vLLM path when a model lacks Kindling
+# Tessera support: digest-pinned vllm/vllm-openai:v0.34.0 with bundled b12x and
+# FlashInfer kernels and zero runtime patch scripts (balanced TP=2 profile).
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: spark-llm-nemotron
+  namespace: spark-llm
+spec:
+  replicas: 0
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 2
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app: spark-llm
+          role: leader
+        annotations:
+          spark-llm/model: nemotron-3.5-super-vl
+      spec:
+        automountServiceAccountToken: false
+        enableServiceLinks: false
+        priorityClassName: ai-serving-critical
+        nodeSelector:
+          kubernetes.io/hostname: spark-0
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        hostNetwork: true
+        hostIPC: true
+        dnsPolicy: ClusterFirstWithHostNet
+        terminationGracePeriodSeconds: 60
+        initContainers:
+          - &wait
+            name: wait-model
+            image: alpine:3.21.3
+            command:
+              - sh
+              - -c
+              - |
+                for repo in \
+                  nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 \
+                  nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr; do
+                  until grep -A3 "\"repo\": \"$repo\"" /models/catalog-status.json 2>/dev/null \
+                    | grep -q '"state": "ready"'; do
+                    echo "waiting for $repo in model-sync"
+                    sleep 60
+                  done
+                  echo "$repo ready"
+                done
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - name: models
+                mountPath: /models
+                readOnly: true
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 256Mi
+        containers:
+          - name: server
+            image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+            command:
+              - vllm
+              - serve
+            args:
+              - /models/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4/snapshots/ae1368329b1fc76b71534c5d04b87b35d9cc6e15
+              - --host
+              - 0.0.0.0
+              - --port
+              - "8100"
+              - --tensor-parallel-size
+              - "2"
+              - --nnodes
+              - "2"
+              - --node-rank
+              - "0"
+              - --master-addr
+              - 10.100.0.10
+              - --master-port
+              - "29511"
+              - --served-model-name
+              - nemotron-3.5-super-vl
+              - --trust-remote-code
+              - --max-num-seqs
+              - "4"
+              - --gpu-memory-utilization
+              - "0.75"
+              - --max-num-batched-tokens
+              - "8192"
+              - --mamba-backend
+              - flashinfer
+              - --mamba-ssm-cache-dtype
+              - float16
+              - --enable-mamba-cache-stochastic-rounding
+              - --mamba-cache-philox-rounds
+              - "5"
+              - --enable-mamba-shared-prefix-checkpoint
+              - --video-pruning-rate
+              - "0.5"
+              - --media-io-kwargs
+              - '{"video": {"fps": 2, "num_frames": 256}}'
+              - --block-size
+              - "64"
+              - --prefix-match-unit
+              - "64"
+              - --enable-auto-tool-choice
+              - --tool-call-parser
+              - qwen3_coder
+              - --reasoning-parser
+              - nemotron_v3
+              - --moe-backend
+              - b12x
+              - --linear-backend
+              - b12x
+              - --speculative-config
+              - '{"method":"dflash","model":"/models/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr/snapshots/292bf1efc06ba39567da7351f2ad7a522afa3959","num_speculative_tokens":4}'
+            env:
+              - name: VLLM_HOST_IP
+                value: 10.100.0.10
+              - name: HF_HOME
+                value: /models
+              - name: HF_HUB_OFFLINE
+                value: "1"
+              - name: TRANSFORMERS_OFFLINE
+                value: "1"
+              - name: VLLM_NO_USAGE_STATS
+                value: "1"
+              - name: PYTHONPYCACHEPREFIX
+                value: /cache/nemotron-pycache
+              - name: TRITON_CACHE_DIR
+                value: /cache/nemotron-triton
+              - name: VLLM_CACHE_ROOT
+                value: /cache/nemotron-vllm
+              - name: FLASHINFER_WORKSPACE_BASE
+                value: /cache/nemotron-flashinfer
+              - name: GLOO_SOCKET_IFNAME
+                value: enp1s0f0np0
+              - name: NCCL_SOCKET_IFNAME
+                value: enp1s0f0np0
+              - name: NCCL_IB_DISABLE
+                value: "0"
+              - name: NCCL_IB_HCA
+                value: mlx5_0,mlx5_2
+              - name: NCCL_IB_GID_INDEX
+                value: "3"
+              - name: NCCL_IB_ROCE_VERSION_NUM
+                value: "2"
+              - name: NCCL_NET
+                value: IB
+              - name: NCCL_NET_PLUGIN
+                value: none
+              - name: NCCL_CROSS_NIC
+                value: "0"
+              - name: NCCL_NVLS_ENABLE
+                value: "0"
+              - name: NCCL_CUMEM_ENABLE
+                value: "0"
+              - name: NCCL_DEBUG
+                value: WARN
+            ports:
+              - name: http
+                containerPort: 8100
+            startupProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 20
+              timeoutSeconds: 5
+              failureThreshold: 120
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 10
+              timeoutSeconds: 5
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 30
+              timeoutSeconds: 10
+              failureThreshold: 6
+            securityContext: &sec
+              capabilities:
+                add:
+                  - IPC_LOCK
+                  - SYS_NICE
+            resources: &res
+              limits:
+                nvidia.com/gpu: 1
+                rdma/spark_roce: 1
+            volumeMounts: &mounts
+              - name: models
+                mountPath: /models
+                readOnly: true
+              - name: cache
+                mountPath: /cache
+              - name: shm
+                mountPath: /dev/shm
+        volumes: &vols
+          - name: models
+            hostPath:
+              path: /var/mnt/models
+              type: Directory
+          - name: cache
+            hostPath:
+              path: /var/lib/spark-llm-cache
+              type: DirectoryOrCreate
+          - name: shm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 32Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app: spark-llm
+          role: worker
+        annotations:
+          spark-llm/model: nemotron-3.5-super-vl
+      spec:
+        automountServiceAccountToken: false
+        enableServiceLinks: false
+        priorityClassName: ai-serving-critical
+        nodeSelector:
+          kubernetes.io/hostname: spark-1
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        hostNetwork: true
+        hostIPC: true
+        dnsPolicy: ClusterFirstWithHostNet
+        terminationGracePeriodSeconds: 60
+        initContainers:
+          - *wait
+        containers:
+          - name: server
+            image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+            command:
+              - vllm
+              - serve
+            args:
+              - /models/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4/snapshots/ae1368329b1fc76b71534c5d04b87b35d9cc6e15
+              - --port
+              - "8100"
+              - --tensor-parallel-size
+              - "2"
+              - --nnodes
+              - "2"
+              - --node-rank
+              - "1"
+              - --master-addr
+              - 10.100.0.10
+              - --master-port
+              - "29511"
+              - --served-model-name
+              - nemotron-3.5-super-vl
+              - --trust-remote-code
+              - --max-num-seqs
+              - "4"
+              - --gpu-memory-utilization
+              - "0.75"
+              - --max-num-batched-tokens
+              - "8192"
+              - --mamba-backend
+              - flashinfer
+              - --mamba-ssm-cache-dtype
+              - float16
+              - --enable-mamba-cache-stochastic-rounding
+              - --mamba-cache-philox-rounds
+              - "5"
+              - --enable-mamba-shared-prefix-checkpoint
+              - --video-pruning-rate
+              - "0.5"
+              - --media-io-kwargs
+              - '{"video": {"fps": 2, "num_frames": 256}}'
+              - --block-size
+              - "64"
+              - --prefix-match-unit
+              - "64"
+              - --enable-auto-tool-choice
+              - --tool-call-parser
+              - qwen3_coder
+              - --reasoning-parser
+              - nemotron_v3
+              - --moe-backend
+              - b12x
+              - --linear-backend
+              - b12x
+              - --speculative-config
+              - '{"method":"dflash","model":"/models/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr/snapshots/292bf1efc06ba39567da7351f2ad7a522afa3959","num_speculative_tokens":4}'
+              - --headless
+            env:
+              - name: VLLM_HOST_IP
+                value: 10.100.0.11
+              - name: HF_HOME
+                value: /models
+              - name: HF_HUB_OFFLINE
+                value: "1"
+              - name: TRANSFORMERS_OFFLINE
+                value: "1"
+              - name: VLLM_NO_USAGE_STATS
+                value: "1"
+              - name: PYTHONPYCACHEPREFIX
+                value: /cache/nemotron-pycache
+              - name: TRITON_CACHE_DIR
+                value: /cache/nemotron-triton
+              - name: VLLM_CACHE_ROOT
+                value: /cache/nemotron-vllm
+              - name: FLASHINFER_WORKSPACE_BASE
+                value: /cache/nemotron-flashinfer
+              - name: GLOO_SOCKET_IFNAME
+                value: enp1s0f0np0
+              - name: NCCL_SOCKET_IFNAME
+                value: enp1s0f0np0
+              - name: NCCL_IB_DISABLE
+                value: "0"
+              - name: NCCL_IB_HCA
+                value: mlx5_0,mlx5_2
+              - name: NCCL_IB_GID_INDEX
+                value: "3"
+              - name: NCCL_IB_ROCE_VERSION_NUM
+                value: "2"
+              - name: NCCL_NET
+                value: IB
+              - name: NCCL_NET_PLUGIN
+                value: none
+              - name: NCCL_CROSS_NIC
+                value: "0"
+              - name: NCCL_NVLS_ENABLE
+                value: "0"
+              - name: NCCL_CUMEM_ENABLE
+                value: "0"
+              - name: NCCL_DEBUG
+                value: WARN
+            securityContext: *sec
+            resources: *res
+            volumeMounts: *mounts
+        volumes: *vols

@@ -1,0 +1,30 @@
+# PriorityClasses for GPU and AI workloads.
+# Priority governs scheduling order and preemption under memory or slot pressure.
+# Apply once cluster-wide:
+#   kubectl apply -f manifests/k8s/gpu-operator/priority-classes.yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ai-serving-critical
+value: 100000
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: Primary always-on or multi-node tensor-parallel LLM serving workloads.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ai-serving-interactive
+value: 50000
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: Interactive single-node inference, speech, vision, embeddings, and routing services.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ai-batch-background
+value: 1000
+globalDefault: false
+preemptionPolicy: Never
+description: Benchmarks, quantization jobs, and background GPU backfills that yield to interactive traffic.

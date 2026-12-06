@@ -1,0 +1,9 @@
+# LeaderWorkerSet controller Helm values for multi-node AI inference clusters.
+# Chart defaults request 1 CPU / 1 GiB; the controller stays mostly idle between
+# rollouts, so lower requests save memory on homelab control/worker nodes.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

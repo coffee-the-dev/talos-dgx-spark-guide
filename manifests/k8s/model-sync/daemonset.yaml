@@ -3,41 +3,75 @@ kind: DaemonSet
 metadata:
   name: model-sync
   namespace: models
-  labels: {app: model-sync}
+  labels:
+    app: model-sync
 spec:
   selector:
-    matchLabels: {app: model-sync}
+    matchLabels:
+      app: model-sync
   template:
     metadata:
-      labels: {app: model-sync}
+      labels:
+        app: model-sync
     spec:
+      automountServiceAccountToken: false
       nodeSelector:
-        node.kubernetes.io/instance-type: dgx-spark
+        # Set by manifests/talos/patches/gpu-worker.patch.yaml,
+        # amd-apu-worker.patch.yaml, and examples/dgx-spark/worker-dgx-spark.patch.yaml.
+        ai.homelab/models-volume: "true"
       tolerations:
-        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: amd.com/gpu
+          operator: Exists
+          effect: NoSchedule
       containers:
         - name: sync
+          # Pin by digest in GitOps deployments.
           image: python:3.12-slim
           command: ["sh", "-c"]
           args:
             - pip install -q --no-cache-dir --root-user-action=ignore "huggingface_hub==0.36.0" "pyyaml==6.0.2" && exec python -u /etc/models/sync.py
           env:
-            - {name: HF_HOME, value: /models}
+            - name: HF_HOME
+              value: /models
             # Stream one file at a time; native parallel download buffers are costly.
-            - {name: HF_HUB_DISABLE_XET, value: "1"}
-            - {name: HF_HUB_ENABLE_HF_TRANSFER, value: "0"}
-            - {name: MODEL_DOWNLOAD_WORKERS, value: "1"}
-            - {name: HF_HUB_DISABLE_TELEMETRY, value: "1"}
+            - name: HF_HUB_DISABLE_XET
+              value: "1"
+            - name: HF_HUB_ENABLE_HF_TRANSFER
+              value: "0"
+            - name: MODEL_DOWNLOAD_WORKERS
+              value: "1"
+            - name: HF_HUB_DISABLE_TELEMETRY
+              value: "1"
             - name: NODE_NAME
-              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # Uncomment to pull gated Hugging Face repositories:
+            # - name: HF_TOKEN
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: huggingface-token
+            #       key: token
           resources:
-            requests: {cpu: 500m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            requests:
+              cpu: 500m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
           volumeMounts:
-            - {name: models, mountPath: /models}
-            - {name: catalog, mountPath: /etc/models, readOnly: true}
+            - name: models
+              mountPath: /models
+            - name: catalog
+              mountPath: /etc/models
+              readOnly: true
       volumes:
         - name: models
-          hostPath: {path: /var/mnt/models, type: Directory}
+          hostPath:
+            path: /var/mnt/models
+            type: Directory
         - name: catalog
-          configMap: {name: model-catalog}
+          configMap:
+            name: model-catalog

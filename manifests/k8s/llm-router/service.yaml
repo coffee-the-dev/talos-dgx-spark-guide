@@ -1,0 +1,16 @@
+# Expose only the unprivileged nginx sidecar (:4001). LiteLLM (:4000) stays on
+# pod loopback.
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-router
+  namespace: llm
+  labels:
+    app: llm-router
+spec:
+  selector:
+    app: llm-router
+  ports:
+    - name: http
+      port: 4001
+      targetPort: http
