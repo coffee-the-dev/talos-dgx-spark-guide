@@ -1,5 +1,6 @@
 # Generic Talos machine-config patch for an NVIDIA GPU worker node.
-# Apply on top of a generated worker.yaml:
+# Generate a base worker config first, then apply this patch:
+#   talosctl gen config <cluster> https://<endpoint>:6443 --talos-version v1.13
 #   talosctl apply-config -n <NODE_IP> --insecure \
 #     --file worker.yaml \
 #     --config-patch @manifests/talos/patches/gpu-worker.patch.yaml

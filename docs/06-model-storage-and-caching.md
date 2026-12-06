@@ -157,7 +157,7 @@ env:
     value: /cache/triton
   - name: TORCHINDUCTOR_CACHE_DIR
     value: /cache/torchinductor
-  - name: FLASHINFER_WORKSPACE_DIR
+  - name: FLASHINFER_WORKSPACE_BASE
     value: /cache/flashinfer
   - name: CUDA_CACHE_PATH
     value: /cache/nv-compute

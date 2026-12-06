@@ -11,8 +11,8 @@ Use Kindling AI **Tessera** (`ghcr.io/kindlingai/tessera:v0.6.0`) as the default
 One binary and one container image cover five workload classes behind OpenAI and Anthropic compatible endpoints:
 
 - **LLMs and VLMs** (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages`): Qwen 2/3/3.5/4, Llama, Gemma 4, Hy4, Inkling 2, DeepSeek MLA, and vision-language models.
-- **Multimodal and text embeddings** (`/v1/embeddings` with `--task embed`): `Qwen3-VL-Embedding-8B`, `embeddinggemma-2`, running identically on NVIDIA CUDA or AMD APU ROCm (`squat.ai/amdgpu: 1` with `supplementalGroups: [44]`).
-- **Batch speech recognition** (`/v1/audio/transcriptions`): `Qwen3-ASR-1.7B` with `--kv-store off`, running at 29.7x real-time and 3.65 GiB peak VRAM on an 8 GB Turing GPU.
+- **Multimodal and text embeddings** (`/v1/embeddings` with `--task embed`): `Qwen3-VL-Embedding-8B` and `embeddinggemma-2` on NVIDIA CUDA or AMD APU ROCm (`squat.ai/amdgpu: 1` with `supplementalGroups: [44]`).
+- **Batch speech recognition** (`/v1/audio/transcriptions`): `Qwen3-ASR-1.7B` with `--kv-store off` (29.7x real-time and 3.65 GiB peak VRAM on an 8 GB Turing GPU).
 - **Image generation** (`/v1/images/generations`): `FLUX.2-klein-4B` and `9B`.
 - **Document parsing**: `nemotron_parse`.
 
@@ -24,11 +24,11 @@ Apply five defaults to every GPU serving Deployment:
 
 1. **Set `strategy: {type: Recreate}`.** Rolling updates try to start a second replica before terminating the old one, which fails with out-of-memory errors on a loaded GPU.
 2. **Gate startup on local model readiness.** Use a `wait-model` init container that checks local model sync status before launching the inference process so half-downloaded weights never crash-loop the server.
-3. **Persist `TESSERA_KERNEL_CACHE=/cache/kernels` on a disposable local PVC.** Mount a 4-16 GiB `local-path` PVC at `/cache` with `HOME=/cache` so compiled NVRTC/HIP kernels survive restarts and the serving container runs cleanly with `readOnlyRootFilesystem: true`. For Python engines (upstream vLLM or SGLang), mount the same `/cache` PVC for `TRITON_CACHE_DIR`, `TORCHINDUCTOR_CACHE_DIR`, `FLASHINFER_WORKSPACE_DIR`, `CUDA_CACHE_PATH`, and `PYTHONPYCACHEPREFIX` (see [model storage and caching](06-model-storage-and-caching.md)).
+3. **Persist `TESSERA_KERNEL_CACHE=/cache/kernels` on a disposable local PVC.** Mount a 4-16 GiB `local-path` PVC at `/cache` with `HOME=/cache` so compiled NVRTC/HIP kernels survive restarts and the serving container runs cleanly with `readOnlyRootFilesystem: true`. For Python engines (upstream vLLM or SGLang), mount the same `/cache` PVC for `TRITON_CACHE_DIR`, `TORCHINDUCTOR_CACHE_DIR`, `FLASHINFER_WORKSPACE_BASE`, `CUDA_CACHE_PATH`, and `PYTHONPYCACHEPREFIX` (see [model storage and caching](06-model-storage-and-caching.md)).
 4. **Budget unified memory before deploying.** Run `tesserax size --model <path>` offline to calculate exact weight and KV footprints before applying a manifest. On DGX Spark (GB10) nodes where `vm.compaction_proactiveness=0` leaves host pages fragmented across model swaps, run `tesserax compact-memory` as a one-shot init container ahead of `tesserax serve`.
 5. **Cap allocations explicitly on shared nodes.** When multiple services share a node via time-slicing or unified memory, set explicit KV caps (`--kv-cache-tokens`, `--slots`) or allocator limits (PyTorch memory fractions or `--gpu-memory-utilization`) so one bursty workload cannot evict co-located speech or embedding servers.
 
-### When to use Kindling `gr8`, upstream vLLM, or SGLang
+### When to use Kindling AI `gr8`, upstream vLLM, or SGLang
 
 Tessera covers the core single-node and TP=2 workloads in this guide. Three clean alternatives cover models or modalities that remain outside Tessera today:
 
@@ -85,7 +85,7 @@ Run two replicas of the stateless router with pod anti-affinity and a `PodDisrup
 
 ### Logical model aliases and failover
 
-Expose logical aliases (`llm-default`, `llm-large`, `vlm-default`, `whisper-1`, `embed-default`) in [`manifests/k8s/llm-router/configmap.yaml`](../manifests/k8s/llm-router/configmap.yaml). In the default layout, `llm-default` routes to `http://tessera.llm.svc.cluster.local:8080/v1` (`qwen4-35b-a3b`) and `llm-large` routes to `http://spark-llm.spark-llm.svc.cluster.local:8100/v1` (`hy4-flash`). Client applications need zero edits when you swap a local quantization or backend engine. Configure fallback targets to an external API provider on primary aliases so agent traffic continues when local multi-node models scale down for maintenance or batch jobs.
+Expose logical aliases (`llm-default`, `llm-large`, `embeddings-default`, `whisper-1`) in [`manifests/k8s/llm-router/configmap.yaml`](../manifests/k8s/llm-router/configmap.yaml). In the default layout, `llm-default` routes to `http://tessera.llm.svc.cluster.local:8080/v1` (`qwen4-35b-a3b`) and `llm-large` routes to `http://spark-llm.spark-llm.svc.cluster.local:8100/v1` (`hy4-flash`). Client applications need zero edits when you swap a local quantization or backend engine. Configure fallback targets to an external API provider on primary aliases so agent traffic continues when local multi-node models scale down for maintenance or batch jobs.
 
 ### Streaming, Gateway API timeouts, and LAN auth hygiene
 
@@ -152,9 +152,11 @@ spec:
             args: [compact-memory]
             securityContext: {privileged: true}
         containers:
-          - name: tessera
+          - name: server
             image: ghcr.io/kindlingai/tessera:v0.6.0
             args:
+              # Plain-directory model-loader path; lws-tessera-hy4-flash.yaml uses
+              # the commit-pinned model-sync snapshot under /models/hub/...
               - --model=/models/kindlingai/Hy4-flash-exlr8-k2-k3-k4
               - serve
               - --host=0.0.0.0
@@ -186,13 +188,13 @@ spec:
             startupProbe:
               httpGet: {path: /health, port: 8100}
               periodSeconds: 10
-              failureThreshold: 120
+              failureThreshold: 180
             volumeMounts:
               - {name: models, mountPath: /models, readOnly: true}
               - {name: cache, mountPath: /cache}
         volumes:
           - {name: models, hostPath: {path: /var/mnt/models, type: Directory}}
-          - {name: cache, hostPath: {path: /var/mnt/tessera-cache, type: DirectoryOrCreate}}
+          - {name: cache, hostPath: {path: /var/lib/spark-llm-cache, type: DirectoryOrCreate}}
     workerTemplate: {} # rank 1 on spark-1 with --rank=1 (no --host/--port API listener)
 ```
 

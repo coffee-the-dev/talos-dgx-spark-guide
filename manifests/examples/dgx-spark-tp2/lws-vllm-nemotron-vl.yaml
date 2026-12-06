@@ -3,7 +3,7 @@
 # Parked at replicas: 0 by default; switch with
 # manifests/examples/dgx-spark-tp2/switch-model.sh nemotron.
 #
-# Demonstrates the clean upstream vLLM path when a model lacks Kindling
+# Demonstrates the clean upstream vLLM path when a model lacks Kindling AI
 # Tessera support: digest-pinned vllm/vllm-openai:v0.34.0 with bundled b12x and
 # FlashInfer kernels and zero runtime patch scripts (balanced TP=2 profile).
 apiVersion: leaderworkerset.x-k8s.io/v1
@@ -201,6 +201,11 @@ spec:
                   - IPC_LOCK
                   - SYS_NICE
             resources: &res
+              requests:
+                cpu: "4"
+                memory: 16Gi
+                nvidia.com/gpu: 1
+                rdma/spark_roce: 1
               limits:
                 nvidia.com/gpu: 1
                 rdma/spark_roce: 1

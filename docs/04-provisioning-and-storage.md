@@ -86,7 +86,7 @@ AI clusters combine multi-hundred-gigabyte read-only weights, disposable kernel 
 | Storage tier | Backing technology | Target workloads | Avoid storing here |
 |---|---|---|---|
 | Local NVMe declarative volumes | Talos `VolumeConfig` + `UserVolumeConfig` (XFS `/var/mnt/models`) + optional `SwapVolumeConfig` | Active model weights, read-only `hostPath` mounts, host CPU swap | Cluster-wide stateful apps that must migrate across nodes |
-| Local disposable PVCs | `local-path-provisioner` on `/var/mnt` | `TESSERA_KERNEL_CACHE` (NVRTC/HIP), Python engine caches (`TRITON_CACHE_DIR`, `TORCHINDUCTOR_CACHE_DIR`, `FLASHINFER_WORKSPACE_DIR`, `PYTHONPYCACHEPREFIX`), NVMe KV checkpoints, temporary scratch | Irreplaceable databases or stateful data |
+| Local disposable PVCs | `local-path-provisioner` on `/var/mnt` | `TESSERA_KERNEL_CACHE` (NVRTC/HIP), Python engine caches (`TRITON_CACHE_DIR`, `TORCHINDUCTOR_CACHE_DIR`, `FLASHINFER_WORKSPACE_BASE`, `PYTHONPYCACHEPREFIX`), NVMe KV checkpoints, temporary scratch | Irreplaceable databases or stateful data |
 | Replicated block storage | Longhorn (scoped to LAN storage nodes) | CloudNativePG databases, Grafana/Prometheus/Loki/Tempo state, small persistent apps | Multi-hundred-GB model weights, WAN VPS replicas, GPU node disks |
 | Shared NAS storage | `csi-driver-nfs` (`Delete` and `Retain` StorageClasses) | Master model archive for multi-node sync, datasets, generated images/audio, bulk media | Prometheus TSDB, Loki indexes, Tempo traces, SQLite databases |
 

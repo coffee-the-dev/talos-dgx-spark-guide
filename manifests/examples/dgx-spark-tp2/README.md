@@ -17,7 +17,7 @@ One LeaderWorkerSet per model across two NVIDIA DGX Spark (GB10) workers over
   scripts, TP=2 over NCCL/RoCEv2 with b12x backends and the LiLiCorr DFlash
   drafter; `replicas: 0`).
 
-For multi-node GB10 models whose recipes currently target Kindling `gr8`
+For multi-node GB10 models whose recipes currently target Kindling AI `gr8`
 (`GLM-5.3`, `GLM-5.3-Flash`, and `DeepSeek-V4.1-Flash`), use the official
 LeaderWorkerSet Helm chart in
 [`kindlingai/gr8`](https://github.com/kindlingai/gr8).

@@ -1,6 +1,7 @@
 # Generic Talos machine-config patch for an AMD unified-memory APU (ROCm + NPU)
 # worker node (for example Ryzen AI Max / Strix Halo).
-# Apply on top of a generated worker.yaml:
+# Generate a base worker config first, then apply this patch:
+#   talosctl gen config <cluster> https://<endpoint>:6443 --talos-version v1.13
 #   talosctl apply-config -n <NODE_IP> --insecure \
 #     --file worker.yaml \
 #     --config-patch @manifests/talos/patches/amd-apu-worker.patch.yaml
@@ -36,7 +37,7 @@ machine:
     # Grant group 44 (video) read/write access to AMD ROCm GPU and XDNA NPU
     # device nodes so non-root containers with supplementalGroups: [44] can use them.
     rules:
-      - KERNEL=="kfd", GROUP="44", MODE="0660"
+      - SUBSYSTEM=="kfd", KERNEL=="kfd", GROUP="44", MODE="0660"
       - SUBSYSTEM=="drm", KERNEL=="renderD*", GROUP="44", MODE="0660"
       - SUBSYSTEM=="accel", KERNEL=="accel*", GROUP="44", MODE="0660"
   sysctls:

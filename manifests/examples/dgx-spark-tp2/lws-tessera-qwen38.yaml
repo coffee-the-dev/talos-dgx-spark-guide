@@ -170,6 +170,11 @@ spec:
                 add:
                   - IPC_LOCK
             resources: &res
+              requests:
+                cpu: "4"
+                memory: 16Gi
+                nvidia.com/gpu: 1
+                rdma/spark_roce: 1
               limits:
                 nvidia.com/gpu: 1
                 rdma/spark_roce: 1

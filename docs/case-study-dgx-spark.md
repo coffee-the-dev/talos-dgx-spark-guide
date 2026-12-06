@@ -123,7 +123,7 @@ One multi-arch image (`ghcr.io/kindlingai/tessera:v0.6.0`) serves NVIDIA unified
 
 - **Model**: `kindlingai/Qwen3-VL-Embedding-8B-exlr8-k4` on 1x AMD Strix Halo ROCm `gfx1151` (`squat.ai/amdgpu: 1`, `supplementalGroups: [44]`)
 - **Engine and date**: Tessera `v0.4.19` (`--task embed`), measured `2026-12-03`
-- **Measured performance**: **93 ms** query p50, **1,226 embed tok/s** (C=1) scaling to **2,096 embed tok/s** (C=16) on 500-token documents, using **6.69 GB** unified memory.
+- **Measured performance**: **93 ms** query p50, **1,226 embed tok/s** (C=1) and **2,096 embed tok/s** (C=16) on 500-token documents, with **6.69 GB** unified memory.
 
 ### Batch speech recognition on 1x discrete NVIDIA GPU (`x real-time`)
 
@@ -131,9 +131,9 @@ One multi-arch image (`ghcr.io/kindlingai/tessera:v0.6.0`) serves NVIDIA unified
 - **Engine and date**: Tessera `v0.5.1` (`/v1/audio/transcriptions`, `--kv-store off`), measured `2026-12-03`
 - **Measured performance**: **29.7x real-time** (2.6x faster than FP16 vLLM at 11.3x real-time), **1.61% / 3.40%** LibriSpeech WER (matching FP16 vLLM at 1.60% / 3.29%), **3.65 GiB** peak VRAM, and **4.4 s** warm boot.
 
-## Kindling `gr8` and stock upstream vLLM alternatives
+## Kindling AI `gr8` and stock upstream vLLM alternatives
 
-### Kindling `gr8` for migrating GB10 flagships and native CUDA TTS
+### Kindling AI `gr8` for migrating GB10 flagships and native CUDA TTS
 
 Until remaining recipes migrate to Tessera, [`kindlingai/gr8`](https://github.com/kindlingai/gr8) covers three key GB10 workloads using digest-pinned images and its official LeaderWorkerSet Helm chart:
 
@@ -141,11 +141,11 @@ Until remaining recipes migrate to Tessera, [`kindlingai/gr8`](https://github.co
 - **`GLM-5.3` (743B) on 2x DGX Spark** (`gr8` `v1.6.0+`, `kindlingai/glm-5.3-exlr8-k2-k3-k4@501d2598`, measured `2026-11-28`, EXLR8 `bit225`, 172K 4-bit MLA latent KV + 48 GB NVMe SSD KV store): **47.0** code / **26.0** prose / **56.4** structured tok/s, **443 / 418 / 369** tok/s cold prefill (8K / 32K / 128K), RealMark **935.5 Grade A** (`72.9 tok/s` C=4 aggregate decode, `99.2%` prefix cache hit across 307K active C=4 context), 128K needle PASS.
 - **`Drama 3` native CUDA TTS on 1x DGX Spark** (`gr8` `v1.7.0+`, `kindlingai/drama-3-exlr8@95b21251`, measured `2026-11-29`, EXLR8 `bit300`, 44.1 kHz codec): **48.6 ms** TTFA p50, **0.259 RTF** at C=1 (`3.86 audio-s/s`), **8.14 audio-s/s** at C=4 (1.94x SGLang-Omni baseline), **10.95 audio-s/s** at C=8, **14.4 GiB** peak unified RAM (compared to ~50 GiB on SGLang-Omni), and **3.93 s** warm boot.
 
-### Stock upstream vLLM `v0.34.0` where Kindling support is pending
+### Stock upstream vLLM `v0.34.0` where Kindling AI support is pending
 
 For models without a Kindling AI engine recipe yet, run clean, digest-pinned upstream `vllm/vllm-openai:v0.34.0` (`sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1`, which bundles `b12x` and precompiled FlashInfer kernels with zero startup patches). Reference manifest: [`manifests/examples/dgx-spark-tp2/lws-vllm-nemotron-vl.yaml`](../manifests/examples/dgx-spark-tp2/lws-vllm-nemotron-vl.yaml).
 
-Published [`kindlingai/recipes`](https://github.com/kindlingai/recipes) figures for `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4@ae136832` (measured on `nightly-3f1bcfd8` with `b12x`, bundled into `v0.34.0`; GPU clocks capped at 2,000 MHz on TP=2):
+Published [`kindlingai/recipes`](https://github.com/kindlingai/recipes) figures for `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4@ae136832` paired with the companion official NVIDIA DFlash drafter `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr@292bf1ef` (measured on `nightly-3f1bcfd8` with `b12x`, bundled into `v0.34.0`; GPU clocks capped at 2,000 MHz on TP=2):
 
 | Configuration | `tg128` decode | 512-tok decode (prose / code) | 8K prefill | Concurrency | Long-context check |
 |---|---:|---|---:|---|---|
