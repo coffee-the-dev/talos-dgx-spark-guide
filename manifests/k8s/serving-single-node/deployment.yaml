@@ -72,7 +72,7 @@ spec:
       terminationGracePeriodSeconds: 30
       initContainers:
         - name: wait-model
-          image: alpine:3.21.3
+          image: alpine:3.24.4
           env:
             - name: CATALOG_REPO
               value: kindlingai/Qwen4-35B-A3B-exlr8-k2-k3-k4

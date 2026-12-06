@@ -119,7 +119,7 @@ Deploy LWS from the official OCI chart (`v1.1.0`, digest-pinned in [`manifests/k
 
 ```bash
 helm upgrade --install lws oci://registry.k8s.io/lws/charts/lws \
-  --version 1.1.0 -n lws-system --create-namespace \
+  --version v1.1.0 -n lws-system --create-namespace \
   -f manifests/k8s/lws/values.yaml --wait
 ```
 

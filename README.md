@@ -60,8 +60,8 @@ results/                                 Guide for saving local benchmark runs +
 ## Versions tested
 
 - Talos Linux `v1.14.x` (`v1.14.1` stock DGX Spark baseline; `v1.14.6+` for `amd-npu`; `v1.14.7-dgx1022.12` via [`kindlingai/talos-dgx-kernel`](https://github.com/kindlingai/talos-dgx-kernel)), Kubernetes `v1.36`-`v1.37`
-- NVIDIA driver `580` LTS (`580.178.04` via `nonfree-kmod-nvidia-lts`, `nvidia-open-gpu-kernel-modules-lts`, or `talos-dgx-kernel`)
-- NVIDIA GPU Operator `v26.7.x`, LeaderWorkerSet `v1.1.0` (`oci://registry.k8s.io/lws/charts/lws`)
+- NVIDIA driver `580` LTS (`580.196.07` via Talos `v1.14.6`-`v1.14.7` official extensions; `580.178.04` on Talos `v1.14.1` baseline and `talos-dgx-kernel` `v1.14.7-dgx1022.12`)
+- NVIDIA GPU Operator `v26.7.3`, LeaderWorkerSet `v1.1.0` (`oci://registry.k8s.io/lws/charts/lws`)
 - RDMA shared device plugin `v1.5.4`
 - Kindling AI **Tessera** `v0.6.0` (`ghcr.io/kindlingai/tessera:v0.6.0`), **model-loader** `v0.1.12`, **gr8** `v1.8.0`, **mentat** `v0.28.0`
 - Upstream **vLLM** `v0.34.0` (`vllm/vllm-openai:v0.34.0`) and **SGLang** (fallback where Kindling AI support is not available yet)

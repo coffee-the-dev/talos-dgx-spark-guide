@@ -48,7 +48,7 @@ spec:
         initContainers:
           - &wait
             name: wait-model
-            image: alpine:3.21.3
+            image: alpine:3.24.4
             env:
               - name: CATALOG_REPO
                 value: kindlingai/Hy4-flash-exlr8-k2-k3-k4

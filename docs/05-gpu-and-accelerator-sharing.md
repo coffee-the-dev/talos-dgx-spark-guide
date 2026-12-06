@@ -38,7 +38,7 @@ kubectl label namespace gpu-operator pod-security.kubernetes.io/enforce=privileg
 
 helm upgrade --install gpu-operator nvidia/gpu-operator \
   -n gpu-operator \
-  --version v26.7.1 \
+  --version v26.7.3 \
   -f manifests/k8s/gpu-operator/values.yaml \
   --wait
 ```

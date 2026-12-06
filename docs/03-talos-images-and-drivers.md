@@ -9,7 +9,7 @@ Use one Image Factory schematic per hardware class so kernel modules, firmware, 
 [Talos Image Factory](https://factory.talos.dev) turns a YAML schematic into a content-addressed schematic ID. Identical schematics always produce the same ID across builds.
 
 ```bash
-export TALOS_VERSION=v1.14.6
+export TALOS_VERSION=v1.14.7
 export ARCH=amd64   # or arm64
 export SCHEMATIC=manifests/talos/schematics/gpu-x86_64-open.yaml
 
@@ -57,7 +57,7 @@ customization:
       - siderolabs/nvidia-container-toolkit-lts
 ```
 
-For Talos `v1.14.1`, this schematic hashes to `2c3e2f033ecf0565e7700c66011e47fc3f0c68a83b6b76afd5fb8d106e8fb052` and ships NVIDIA driver `580.178.04`.
+This schematic hashes to `2c3e2f033ecf0565e7700c66011e47fc3f0c68a83b6b76afd5fb8d106e8fb052`. It installs NVIDIA driver `580.178.04` on Talos `v1.14.1` and `580.196.07` on Talos `v1.14.6`-`v1.14.7`.
 
 **Why stock open modules fail on GB10:** Although NVIDIA ships open modules on DGX OS, the stock Talos `siderolabs/nvidia-open-gpu-kernel-modules-lts` build hits an RCU stall on CPU 0 during boot before the Talos API comes up. The failed schematic stays in the repo as [`manifests/talos/schematics/dgx-spark-open-DO-NOT-USE.yaml`](../manifests/talos/schematics/dgx-spark-open-DO-NOT-USE.yaml) as a warning. Using the stock proprietary extension costs zero features on GB10 because GPUDirect RDMA is unsupported on unified memory.
 
@@ -185,10 +185,10 @@ The Image Factory ISO is solely the boot environment for maintenance mode. The m
 ```yaml
 machine:
   install:
-    image: factory.talos.dev/metal-installer/<SCHEMATIC_ID>:v1.14.6
+    image: factory.talos.dev/metal-installer/<SCHEMATIC_ID>:v1.14.7
 ```
 
-If `.machine.install.image` points at the generic `ghcr.io/siderolabs/installer:v1.14.6`, the installed node boots without any NVIDIA, AMD, or Realtek extensions even though it booted from a custom ISO. Check `talosctl -n <NODE_IP> get extensions` after every install and upgrade.
+If `.machine.install.image` points at the generic `ghcr.io/siderolabs/installer:v1.14.7`, the installed node boots without any NVIDIA, AMD, or Realtek extensions even though it booted from a custom ISO. Check `talosctl -n <NODE_IP> get extensions` after every install and upgrade.
 
 ## Checking host firmware on Talos
 

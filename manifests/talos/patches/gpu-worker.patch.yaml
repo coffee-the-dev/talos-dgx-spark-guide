@@ -7,7 +7,7 @@
 #
 # Replace <SCHEMATIC_ID> with the ID returned by Image Factory for
 # manifests/talos/schematics/gpu-x86_64-open.yaml (or gpu-x86_64-nonfree.yaml)
-# and <TALOS_VERSION> with your cluster version (for example v1.14.1).
+# and <TALOS_VERSION> with your cluster version (for example v1.14.7).
 machine:
   install:
     # Verify target disk in maintenance mode:

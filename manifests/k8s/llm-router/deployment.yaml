@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: mint-key
-          image: alpine:3.21.3
+          image: alpine:3.24.4
           command:
             - sh
             - -eu
@@ -70,7 +70,7 @@ spec:
       containers:
         - name: litellm
           # Pin by digest in GitOps deployments. LiteLLM v1.111+ runs non-root (65532).
-          image: ghcr.io/berriai/litellm:v1.112.1
+          image: ghcr.io/berriai/litellm:v1.112.2
           command:
             - sh
             - -eu
@@ -121,8 +121,8 @@ spec:
               mountPath: /run/router
               readOnly: true
         - name: nginx
-          # Pin by digest in GitOps deployments.
-          image: nginxinc/nginx-unprivileged:1.27-alpine
+          # Official unprivileged nginx image (USER 101), digest-pinned.
+          image: docker.io/nginx/nginx-unprivileged:1.31.10-alpine@sha256:2f67b750ab262c5821e067286dd0dc1adaee0ee8418fbe4956e751ac614b668a
           command:
             - nginx
             - -c

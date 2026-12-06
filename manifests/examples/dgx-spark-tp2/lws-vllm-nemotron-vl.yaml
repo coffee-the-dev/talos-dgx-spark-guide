@@ -41,7 +41,7 @@ spec:
         initContainers:
           - &wait
             name: wait-model
-            image: alpine:3.21.3
+            image: alpine:3.24.4
             command:
               - sh
               - -c
