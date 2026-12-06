@@ -1,0 +1,21 @@
+# Scrape Tessera Prometheus /metrics (tessera:* request and KV counters,
+# tessera:spec_* speculative decoding counters, and vllm:kv_* compatibility
+# gauges). Add a matching label under metadata.labels if your Prometheus
+# Operator instance filters ServiceMonitors by label selector.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tessera
+  namespace: llm
+spec:
+  selector:
+    matchLabels:
+      app: tessera
+  namespaceSelector:
+    matchNames:
+      - llm
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

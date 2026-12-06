@@ -1,0 +1,279 @@
+# Hy4-flash (220B-A12B) EXLR8 k4 on 2x NVIDIA DGX Spark (GB10) with Tessera
+# v0.6.0 (LeaderWorkerSet, size 2, TP=2 over dual ConnectX-7 RoCEv2).
+# Default active configuration (replicas: 1). Only one spark-llm-* set runs at
+# a time; switch with manifests/examples/dgx-spark-tp2/switch-model.sh.
+#
+# Uses Tessera native libibverbs collectives (--moe tp --sums arx --verbs) with
+# zero NCCL or runtime patch scripts. Replace spark-0/spark-1, 10.100.0.x peer
+# IPs, and mlx5_0:3,mlx5_2:3 HCA/GID pairs (from show_gids) for your hardware.
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: spark-llm-hy4
+  namespace: spark-llm
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 2
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app: spark-llm
+          role: leader
+        annotations:
+          spark-llm/model: hy4-flash
+      spec:
+        automountServiceAccountToken: false
+        enableServiceLinks: false
+        priorityClassName: ai-serving-critical
+        nodeSelector:
+          kubernetes.io/hostname: spark-0
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        hostNetwork: true
+        hostIPC: true
+        dnsPolicy: ClusterFirstWithHostNet
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        terminationGracePeriodSeconds: 30
+        initContainers:
+          - &wait
+            name: wait-model
+            image: alpine:3.21.3
+            env:
+              - name: CATALOG_REPO
+                value: kindlingai/Hy4-flash-exlr8-k2-k3-k4
+            command:
+              - sh
+              - -c
+              - |
+                until grep -A3 "\"repo\": \"$CATALOG_REPO\"" /models/catalog-status.json 2>/dev/null \
+                  | grep -q '"state": "ready"'; do
+                  echo "waiting for $CATALOG_REPO in model-sync"
+                  sleep 60
+                done
+                echo "$CATALOG_REPO ready"
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+            volumeMounts:
+              - name: models
+                mountPath: /models
+                readOnly: true
+            resources:
+              requests:
+                cpu: 10m
+                memory: 32Mi
+              limits:
+                memory: 256Mi
+          # One-shot host memory compaction before Tessera allocates its 11x 1M
+          # INT4 KV pool on GB10 nodes with vm.compaction_proactiveness=0. Also
+          # ensures UID 1000 owns the hostPath kernel cache directory.
+          - &compact
+            name: compact-memory
+            image: ghcr.io/kindlingai/tessera:v0.6.0
+            command:
+              - sh
+              - -c
+              - |
+                install -d -o 1000 -g 1000 /cache /cache/kernels
+                tesserax compact-memory || echo "compact-memory failed; starting anyway"
+            securityContext:
+              runAsNonRoot: false
+              runAsUser: 0
+              runAsGroup: 0
+              privileged: true
+            volumeMounts:
+              - name: cache
+                mountPath: /cache
+            resources:
+              requests:
+                cpu: 100m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+        containers:
+          - name: server
+            image: ghcr.io/kindlingai/tessera:v0.6.0
+            args:
+              # Matches manifests/k8s/model-sync/catalog.yaml. Replace with
+              # /models/kindlingai/Hy4-flash-exlr8-k2-k3-k4 for plain-directory sync.
+              - --model
+              - /models/hub/models--kindlingai--Hy4-flash-exlr8-k2-k3-k4/snapshots/e423a8517d2ea804d40bece8ec4929e6ff7f73b9
+              - serve
+              - --host
+              - 0.0.0.0
+              - --port
+              - "8100"
+              - --served-model-name
+              - hy4-flash
+              - --manifest
+              - k4
+              - --weight-dtype
+              - mxfp8
+              - --dtype
+              - :operand=bf16
+              - --kv-dtype
+              - int4
+              - --max-model-len
+              - "1048576"
+              - --kv-cache-tokens
+              - "11534336"
+              - --slots
+              - "11"
+              - --mtp
+              - "5"
+              - --spec-len
+              - "5"
+              - --moe
+              - tp
+              - --sums
+              - arx
+              - --rank
+              - "0"
+              - --peers
+              - 10.100.0.10:29500,10.100.0.11:29500
+              - --verbs
+              - mlx5_0:3,mlx5_2:3
+            env: &env
+              - name: HOME
+                value: /cache
+              - name: TESSERA_KERNEL_CACHE
+                value: /cache/kernels
+            ports:
+              - name: http
+                containerPort: 8100
+            startupProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 10
+              timeoutSeconds: 5
+              failureThreshold: 180
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 10
+              timeoutSeconds: 5
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 30
+              timeoutSeconds: 10
+              failureThreshold: 6
+            securityContext: &sec
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                  - ALL
+                add:
+                  - IPC_LOCK
+            resources: &res
+              limits:
+                nvidia.com/gpu: 1
+                rdma/spark_roce: 1
+            volumeMounts: &mounts
+              - name: models
+                mountPath: /models
+                readOnly: true
+              - name: cache
+                mountPath: /cache
+              - name: tmp
+                mountPath: /tmp
+        volumes: &vols
+          - name: models
+            hostPath:
+              path: /var/mnt/models
+              type: Directory
+          - name: cache
+            hostPath:
+              path: /var/lib/spark-llm-cache
+              type: DirectoryOrCreate
+          - name: tmp
+            emptyDir:
+              sizeLimit: 2Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app: spark-llm
+          role: worker
+        annotations:
+          spark-llm/model: hy4-flash
+      spec:
+        automountServiceAccountToken: false
+        enableServiceLinks: false
+        priorityClassName: ai-serving-critical
+        nodeSelector:
+          kubernetes.io/hostname: spark-1
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        hostNetwork: true
+        hostIPC: true
+        dnsPolicy: ClusterFirstWithHostNet
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        terminationGracePeriodSeconds: 30
+        initContainers:
+          - *wait
+          - *compact
+        containers:
+          - name: server
+            image: ghcr.io/kindlingai/tessera:v0.6.0
+            args:
+              - --model
+              - /models/hub/models--kindlingai--Hy4-flash-exlr8-k2-k3-k4/snapshots/e423a8517d2ea804d40bece8ec4929e6ff7f73b9
+              - serve
+              - --manifest
+              - k4
+              - --weight-dtype
+              - mxfp8
+              - --dtype
+              - :operand=bf16
+              - --kv-dtype
+              - int4
+              - --max-model-len
+              - "1048576"
+              - --kv-cache-tokens
+              - "11534336"
+              - --slots
+              - "11"
+              - --mtp
+              - "5"
+              - --spec-len
+              - "5"
+              - --moe
+              - tp
+              - --sums
+              - arx
+              - --rank
+              - "1"
+              - --peers
+              - 10.100.0.10:29500,10.100.0.11:29500
+              - --verbs
+              - mlx5_0:3,mlx5_2:3
+            env: *env
+            securityContext: *sec
+            resources: *res
+            volumeMounts: *mounts
+        volumes: *vols

@@ -1,0 +1,177 @@
+# Unified OpenAI-compatible router: LiteLLM bound to 127.0.0.1:4000 behind an
+# unprivileged nginx sidecar on :4001.
+#
+# Security model:
+#   - An init container mints a random ephemeral LITELLM_MASTER_KEY into a
+#     memory-backed emptyDir on every pod start.
+#   - LiteLLM listens strictly on loopback (127.0.0.1:4000).
+#   - nginx listens on :4001, allowlists only inference paths, injects the
+#     per-pod Bearer token, and rejects LiteLLM admin/UI endpoints with 403.
+#   - Upstream/cloud API keys stay inside LiteLLM and never leave the pod.
+#
+# Stateless mode supports replicas: 2 with podAntiAffinity and a
+# PodDisruptionBudget for high availability on multi-node clusters.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-router
+  namespace: llm
+  labels:
+    app: llm-router
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-router
+  template:
+    metadata:
+      labels:
+        app: llm-router
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: ai-serving-interactive
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: mint-key
+          image: alpine:3.21.3
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              umask 027
+              KEY="sk-$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+              printf '%s' "$KEY" > /run/router/master-key
+              sed "s/__LITELLM_MASTER_KEY__/$KEY/g" /etc/router/nginx.conf.template > /run/router/nginx.conf
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/router
+              readOnly: true
+            - name: runtime
+              mountPath: /run/router
+      containers:
+        - name: litellm
+          # Pin by digest in GitOps deployments. LiteLLM v1.111+ runs non-root (65532).
+          image: ghcr.io/berriai/litellm:v1.112.1
+          command:
+            - sh
+            - -eu
+            - -c
+            - |
+              export LITELLM_MASTER_KEY="$(cat /run/router/master-key)"
+              exec litellm --config /etc/router/litellm-config.yaml --host 127.0.0.1 --port 4000
+          # Uncomment to supply optional cloud fallback API keys from a Secret:
+          # envFrom:
+          #   - secretRef:
+          #       name: llm-router-cloud-keys
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          # LiteLLM binds loopback (127.0.0.1:4000) so pod-IP traffic cannot
+          # bypass nginx. nginx /healthz gates Service readiness via HTTP.
+          startupProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import urllib.request; urllib.request.urlopen("http://127.0.0.1:4000/health/liveliness", timeout=3)
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import urllib.request; urllib.request.urlopen("http://127.0.0.1:4000/health/liveliness", timeout=3)
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/router
+              readOnly: true
+            - name: runtime
+              mountPath: /run/router
+              readOnly: true
+        - name: nginx
+          # Pin by digest in GitOps deployments.
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          command:
+            - nginx
+            - -c
+            - /run/router/nginx.conf
+            - -g
+            - "daemon off;"
+          ports:
+            - name: http
+              containerPort: 4001
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: runtime
+              mountPath: /run/router
+              readOnly: true
+            - name: nginx-tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: llm-router-config
+        - name: runtime
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: nginx-tmp
+          emptyDir:
+            sizeLimit: 64Mi

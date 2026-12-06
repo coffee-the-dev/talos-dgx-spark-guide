@@ -1,0 +1,93 @@
+# Generic Talos machine-config patch for an AMD unified-memory APU (ROCm + NPU)
+# worker node (for example Ryzen AI Max / Strix Halo).
+# Apply on top of a generated worker.yaml:
+#   talosctl apply-config -n <NODE_IP> --insecure \
+#     --file worker.yaml \
+#     --config-patch @manifests/talos/patches/amd-apu-worker.patch.yaml
+#
+# Replace <SCHEMATIC_ID> with the ID returned by Image Factory for
+# manifests/talos/schematics/amd-apu-rocm.yaml and <TALOS_VERSION> with your
+# cluster version (Talos v1.14.6+ for siderolabs/amd-npu).
+machine:
+  install:
+    # Verify target disk in maintenance mode:
+    #   talosctl -n <MAINT_IP> --insecure get disks
+    disk: /dev/nvme0n1
+    image: factory.talos.dev/metal-installer/<SCHEMATIC_ID>:<TALOS_VERSION>
+    # Set wipe: true only for initial provisioning on a reused disk.
+    wipe: false
+  kubelet:
+    extraMounts:
+      # Expose /var/mnt/<user-volume> (such as /var/mnt/models) to hostPath pods.
+      - destination: /var/mnt
+        type: bind
+        source: /var/mnt
+        options: [bind, rshared, rw]
+    extraConfig:
+      failSwapOn: false
+      memorySwap:
+        swapBehavior: LimitedSwap
+  network:
+    # Static external DNS keeps Talos boot and image pulls independent of CoreDNS.
+    nameservers:
+      - 1.1.1.1
+      - 9.9.9.9
+  udev:
+    # Grant group 44 (video) read/write access to AMD ROCm GPU and XDNA NPU
+    # device nodes so non-root containers with supplementalGroups: [44] can use them.
+    rules:
+      - KERNEL=="kfd", GROUP="44", MODE="0660"
+      - SUBSYSTEM=="drm", KERNEL=="renderD*", GROUP="44", MODE="0660"
+      - SUBSYSTEM=="accel", KERNEL=="accel*", GROUP="44", MODE="0660"
+  sysctls:
+    # Force full ACPI/firmware reboots. Warm kexec reboots can wedge AMD APU
+    # firmware and fail amdxdna NPU initialization with PSP_ERROR_BAD_STATE.
+    kernel.kexec_load_disabled: "1"
+    # Disable proactive memory compaction to avoid decode stalls on unified memory.
+    vm.compaction_proactiveness: "0"
+  nodeLabels:
+    accelerator: amd-apu
+    hardware.amd.com/gpu: "true"
+    ai.homelab/models-volume: "true"
+  # Keep general workloads off unified-memory APU nodes. Applied only on initial
+  # join; update taints with kubectl on already-joined nodes.
+  nodeTaints:
+    amd.com/gpu: present:NoSchedule
+---
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  maxSize: 500GiB
+---
+# Dedicated XFS volume for local model weights at /var/mnt/models.
+# Adjust minSize/maxSize to match your NVMe capacity.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: models
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 1TiB
+  maxSize: 1TiB
+filesystem:
+  type: xfs
+---
+apiVersion: v1alpha1
+kind: SwapVolumeConfig
+name: swap
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 32GiB
+  maxSize: 32GiB
+---
+# Unlimited RLIMIT_MEMLOCK for pinned unified GPU memory and XDNA NPU buffers.
+apiVersion: v1alpha1
+kind: CRIBaseRuntimeSpecConfig
+overrides:
+  process:
+    rlimits:
+      - type: RLIMIT_MEMLOCK
+        soft: 18446744073709551615
+        hard: 18446744073709551615

@@ -1,22 +1,29 @@
-# Model catalog for the DGX Spark 'models' user volume (/var/mnt/models).
+# Model catalog for the local 'models' user volume (/var/mnt/models).
 # Independent of any serving deployment. The sync DaemonSet downloads every
 # entry into the Hugging Face cache layout under /var/mnt/models/hub.
-# It never deletes. To remove a model: drop it here, then delete it by hand.
-# Pin every revision to a commit SHA so deployments can mount a fixed path:
+# It never deletes files. To remove a model, drop it here and delete it manually.
+# Pin every revision to a 40-char commit SHA so deployments mount a fixed path:
 #   /var/mnt/models/hub/models--<org>--<name>/snapshots/<revision>
+#
+# Multi-node clusters that want partial-file selection (for example pulling only
+# k4 shards from a multi-width EXLR8 repository) and peer-to-peer local copies
+# can replace this DaemonSet with kindlingai/model-loader.
+#
+# The example entries below match manifests/k8s/serving-single-node/ and
+# manifests/examples/dgx-spark-tp2/. Replace with models sized for your GPUs.
 models:
-  - repo: Mia-AiLab/GLM-5.3-Flash-EXL3-TR3-4bpw
-    revision: 25a44fdbf16862a46b7cc9921142c6c81350af2f
-    notes: GLM-5.3-Flash EXL3 TR3 4bpw; MiaAI-Lab 2x DGX Spark recipe, ~176 GB
-  - repo: incoai/GLM-5.3-Flash-DFlash2
-    revision: dc77ff1c99eeb2df044ee3d4f0094eb033fee410
-    notes: DFlash2 speculative drafter for GLM-5.3-Flash (CC BY-NC-ND), ~2.3 GB
-  - repo: nvidia/GLM-5.3-Flash-NVFP4
-    revision: 09b04e5e74bca08ca8549fc736d4cdd8624bfde3
-    notes: GLM-5.3-Flash NVFP4 (NVIDIA); mmastrac glm-5.3-flash-4x-gx10 recipe at TP=2, ~190 GiB
-  - repo: nvidia/Qwen3.8-Flash-Next-NVFP4
-    revision: fc694b54fb0174e0913e6adf86691ef85a4ead47
-    notes: Qwen3.8-Flash-Next NVFP4 (NVIDIA); MiaAI-Lab Dual-DGX-Sparks recipe, v0.30 lane, ~124 GiB
-  - repo: myllmbox/Qwen3.8-Flash-Next-hibrid48
-    revision: e316057ddc794cbf76c3ef28bfd1c7b62b20128c
-    notes: Qwen3.8-Flash-Next hibrid48 (NVFP4 lm_head + NVFP4 PLE table); test vs NVIDIA NVFP4, ~98 GB
+  - repo: kindlingai/Qwen4-35B-A3B-exlr8-k2-k3-k4
+    revision: 96d0fd418bbcb9b3a84a22d8645e3d5c99da18f6
+    notes: Qwen4-35B-A3B EXLR8 (k2/k3/k4 + BF16 vision + native MTP); single-node Tessera default, ~104 GB full repo (~66 GB k4)
+  - repo: kindlingai/Hy4-flash-exlr8-k2-k3-k4
+    revision: e423a8517d2ea804d40bece8ec4929e6ff7f73b9
+    notes: Hy4-flash 220B-A12B EXLR8 (k4 + Engram + ViT + built-in DFly2); 2x DGX Spark TP=2 Tessera default, ~252 GB full repo (~175 GB k4)
+  - repo: kindlingai/Qwen3.8-Flash-Next-exlr8
+    revision: 9eac06b31c42a4e3a2811823d66e3dddf13ac019
+    notes: Qwen3.8-Flash-Next EXLR8 (bit200/bit300/bit400 + bundled DFlash2 drafter); 2x DGX Spark TP=2 Tessera, ~65 GB for bit300
+  - repo: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    revision: ae1368329b1fc76b71534c5d04b87b35d9cc6e15
+    notes: Nemotron 3.5 Super VL 120B-A12B NVFP4; 2x DGX Spark TP=2 stock upstream vLLM v0.34.0, ~75 GB
+  - repo: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr
+    revision: 292bf1efc06ba39567da7351f2ad7a522afa3959
+    notes: DFlash LiLiCorr speculative drafter for Nemotron 3.5 Super VL NVFP4; 2x DGX Spark TP=2 stock upstream vLLM v0.34.0, ~1.3 GB

@@ -1,0 +1,29 @@
+# Generic x86_64 AMD unified-memory APU (ROCm GPU + optional XDNA NPU) schematic.
+# Tested on Ryzen AI Max (Strix Halo) boards with 128 GiB unified RAM.
+#
+# Generate a schematic ID with Image Factory:
+#   curl -X POST --data-binary @manifests/talos/schematics/amd-apu-rocm.yaml \
+#     https://factory.talos.dev/schematics
+#
+# Set ttm.pages_limit and ttm.page_pool_size on the kernel command line so
+# ttm.ko receives the memory cap before udev probes amdgpu. Calculate pages as
+# (GiB * 262144) for 4 KiB pages. The example below reserves 112 GiB for GPU
+# allocations on a 128 GiB host. This leaves 16 GiB for Talos and Kubernetes.
+#
+# Notes on extensions:
+#   - siderolabs/amd-npu requires Talos v1.14.6 or later; omit on boards without an XDNA NPU.
+#   - Include siderolabs/realtek-firmware and siderolabs/thunderbolt only if your board has them.
+customization:
+  extraKernelArgs:
+    # Keep IOMMU in passthrough mode; amd_iommu=off breaks amdxdna NPU probe.
+    - iommu=pt
+    # Cap GPU TTM pool at 112 GiB (112 * 262144 4 KiB pages) on a 128 GiB host.
+    - ttm.pages_limit=29360128
+    - ttm.page_pool_size=29360128
+  systemExtensions:
+    officialExtensions:
+      - siderolabs/amd-ucode
+      - siderolabs/amdgpu
+      - siderolabs/amd-npu
+      - siderolabs/realtek-firmware
+      - siderolabs/thunderbolt

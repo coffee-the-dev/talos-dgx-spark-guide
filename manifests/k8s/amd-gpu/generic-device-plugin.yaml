@@ -1,0 +1,76 @@
+# Shares a single AMD unified-memory APU (/dev/kfd + /dev/dri/renderD128) across
+# up to 4 concurrent pods via squat/generic-device-plugin (resource: squat.ai/amdgpu).
+#
+# Prerequisites:
+#   1. Apply manifests/talos/patches/amd-apu-worker.patch.yaml so udev sets
+#      GROUP="44", MODE="0660" on /dev/kfd and /dev/dri/renderD*.
+#   2. Workloads requesting `squat.ai/amdgpu: 1` add `supplementalGroups: [44]`
+#      to their pod securityContext for non-root device access.
+#
+# Warning: avoid running this DaemonSet uncoordinated alongside
+# rocm/k8s-device-plugin (`amd.com/gpu`) on the same node. Both plugins allocate
+# the same physical GPU independently and can oversubscribe unified memory.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: generic-device-plugin-amdgpu
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: generic-device-plugin-amdgpu
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: generic-device-plugin-amdgpu
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: generic-device-plugin-amdgpu
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      nodeSelector:
+        hardware.amd.com/gpu: "true"
+      tolerations:
+        - key: amd.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: generic-device-plugin
+          # Pin to a fixed release tag (and add @sha256:<digest> in GitOps).
+          image: ghcr.io/squat/generic-device-plugin:v0.2.0
+          args:
+            - --domain=squat.ai
+            - --device
+            - |
+              name: amdgpu
+              groups:
+                - count: 4
+                  paths:
+                    - path: /dev/kfd
+                    - path: /dev/dri/renderD128
+          resources:
+            requests:
+              cpu: 20m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: dev
+              mountPath: /dev
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: dev
+          hostPath:
+            path: /dev

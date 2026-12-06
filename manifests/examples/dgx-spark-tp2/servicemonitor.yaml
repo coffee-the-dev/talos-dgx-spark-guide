@@ -1,0 +1,21 @@
+# Scrape Prometheus /metrics on the leader pod (Tessera tessera:* /
+# tessera:spec_* / vllm:kv_* metrics, or upstream vLLM vllm:* metrics when the
+# Nemotron vLLM set is active). Add a matching label under metadata.labels if
+# your Prometheus Operator filters ServiceMonitors by label selector.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: spark-llm
+  namespace: spark-llm
+spec:
+  selector:
+    matchLabels:
+      app: spark-llm
+  namespaceSelector:
+    matchNames:
+      - spark-llm
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

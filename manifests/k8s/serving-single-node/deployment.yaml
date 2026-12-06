@@ -1,0 +1,215 @@
+# Disposable node-local PVC for compiled Tessera NVRTC/HIP kernels on
+# immutable Talos hosts. Persisting TESSERA_KERNEL_CACHE skips kernel
+# recompilation on pod restarts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tessera-cache
+  namespace: llm
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 8Gi
+---
+# Single-node Tessera Deployment serving a commit-pinned EXLR8 bundle offline
+# from /var/mnt/models (populated by manifests/k8s/model-sync/).
+#
+# Replace before applying:
+#   - CATALOG_REPO and --model path if serving a different catalog entry
+#     (when using kindlingai/model-loader or hf download --local-dir, point
+#     --model at /models/kindlingai/Qwen4-35B-A3B-exlr8-k2-k3-k4)
+#   - --manifest, --max-model-len, --kv-cache-tokens, and --slots to match
+#     your GPU memory budget (use `tesserax size` to check fit offline)
+#   - On 1x NVIDIA DGX Spark (GB10, 128 GB unified), add --weight-dtype mxfp8,
+#     --head-dtype int4_g32, --dtype :operand=bf16, --max-model-len 1048576,
+#     --kv-cache-tokens 2097152, --slots 8, --max-batch-rows 1024, and --mtp 3
+#
+# AMD APU / ROCm swap (the same linux/amd64 image ships ROCm HIP):
+#   1. Set nodeSelector to hardware.amd.com/gpu: "true" and toleration key to amd.com/gpu.
+#   2. Add supplementalGroups: [44] under pod securityContext for /dev/dri and /dev/kfd.
+#   3. Replace nvidia.com/gpu: "1" with squat.ai/amdgpu: "1" (manifests/k8s/amd-gpu/).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tessera
+  namespace: llm
+  labels:
+    app: tessera
+spec:
+  replicas: 1
+  # Recreate prevents rolling updates from claiming a second GPU slot or doubling
+  # unified-memory allocation during restarts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tessera
+  template:
+    metadata:
+      labels:
+        app: tessera
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: ai-serving-interactive
+      nodeSelector:
+        hardware.nvidia.com/gpu: "true"
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        # Add supplementalGroups: [44] on AMD ROCm nodes.
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: wait-model
+          image: alpine:3.21.3
+          env:
+            - name: CATALOG_REPO
+              value: kindlingai/Qwen4-35B-A3B-exlr8-k2-k3-k4
+          command:
+            - sh
+            - -c
+            - |
+              until grep -A3 "\"repo\": \"$CATALOG_REPO\"" /models/catalog-status.json 2>/dev/null \
+                | grep -q '"state": "ready"'; do
+                echo "waiting for $CATALOG_REPO in model-sync"
+                sleep 30
+              done
+              echo "$CATALOG_REPO ready"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+        # Optional for NVIDIA DGX Spark (GB10) nodes running with
+        # vm.compaction_proactiveness=0: runs a one-shot host memory compaction
+        # before Tessera allocates its KV pool. Needs root + privileged to write
+        # /proc/sys/vm; failure logs a warning and continues startup.
+        # - name: compact-memory
+        #   image: ghcr.io/kindlingai/tessera:v0.6.0
+        #   command:
+        #     - sh
+        #     - -c
+        #     - tesserax compact-memory || echo "compact-memory failed; starting anyway"
+        #   securityContext:
+        #     runAsNonRoot: false
+        #     runAsUser: 0
+        #     runAsGroup: 0
+        #     privileged: true
+        #   resources:
+        #     requests:
+        #       cpu: 100m
+        #       memory: 64Mi
+        #     limits:
+        #       memory: 512Mi
+      containers:
+        - name: tessera
+          image: ghcr.io/kindlingai/tessera:v0.6.0
+          args:
+            # Matches manifests/k8s/model-sync/catalog.yaml. Replace with
+            # /models/kindlingai/Qwen4-35B-A3B-exlr8-k2-k3-k4 if using a plain
+            # directory layout (model-loader or hf download --local-dir).
+            - --model
+            - /models/hub/models--kindlingai--Qwen4-35B-A3B-exlr8-k2-k3-k4/snapshots/96d0fd418bbcb9b3a84a22d8645e3d5c99da18f6
+            - serve
+            - --manifest
+            - k4
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --served-model-name
+            - qwen4-35b-a3b
+            - --kv-dtype
+            - fp8
+            - --max-model-len
+            - "131072"
+            - --kv-cache-tokens
+            - "262144"
+            - --slots
+            - "4"
+            - --reuse-prefix
+            - --sampling-defaults
+            - model
+          env:
+            - name: HOME
+              value: /cache
+            - name: TESSERA_KERNEL_CACHE
+              value: /cache/kernels
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 240
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "2"
+              memory: 16Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "16"
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: models
+          hostPath:
+            path: /var/mnt/models
+            type: Directory
+        - name: cache
+          persistentVolumeClaim:
+            claimName: tessera-cache
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi

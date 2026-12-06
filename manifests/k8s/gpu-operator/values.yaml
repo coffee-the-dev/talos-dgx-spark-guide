@@ -1,6 +1,6 @@
-# NVIDIA GPU Operator values for Talos nodes (chart v26.7.x).
-# The NVIDIA driver and container toolkit come from Talos system extensions,
-# so the Operator must not install either one.
+# NVIDIA GPU Operator Helm values for Talos Linux workers (chart v26.7.x).
+# Talos system extensions supply both the NVIDIA kernel driver and the
+# container toolkit, so disable those components in the Operator.
 nfd:
   enabled: true
 psa:
@@ -8,20 +8,23 @@ psa:
 hostPaths:
   driverInstallDir: /usr/local
 driver:
-  enabled: false        # driver is in the Talos image
+  enabled: false        # supplied by Talos nvidia-*-lts system extension
 toolkit:
-  enabled: false        # nvidia-container-toolkit-lts extension provides it
+  enabled: false        # supplied by Talos nvidia-container-toolkit-lts extension
 mig:
-  strategy: none        # GB10 has no MIG
+  strategy: none        # disable MIG when using time-slicing or consumer/GB10 GPUs
 migManager:
   enabled: false
 devicePlugin:
   config:
     create: true
     name: gpu-sharing-config
-    default: time-slicing
+    # Default profile for GPU nodes (4 admission slots per GPU).
+    # Opt a node into 8-way sharing (for small ancillary services) with:
+    #   kubectl label node <node> nvidia.com/device-plugin.config=time-slicing-8
+    default: time-slicing-4
     data:
-      time-slicing: |-
+      time-slicing-4: |-
         version: v1
         flags:
           migStrategy: none
@@ -32,6 +35,17 @@ devicePlugin:
             resources:
               - name: nvidia.com/gpu
                 replicas: 4
+      time-slicing-8: |-
+        version: v1
+        flags:
+          migStrategy: none
+        sharing:
+          timeSlicing:
+            renameByDefault: false
+            failRequestsGreaterThanOne: true
+            resources:
+              - name: nvidia.com/gpu
+                replicas: 8
 dcgmExporter:
   serviceMonitor:
     enabled: true

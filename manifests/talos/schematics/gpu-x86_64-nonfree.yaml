@@ -1,0 +1,16 @@
+# Generic x86_64 NVIDIA GPU worker schematic using proprietary kernel modules.
+# Use this profile for pre-Turing GPUs (Pascal/Maxwell) or workloads that
+# require the proprietary NVIDIA kernel module.
+#
+# Generate a schematic ID with Image Factory:
+#   curl -X POST --data-binary @manifests/talos/schematics/gpu-x86_64-nonfree.yaml \
+#     https://factory.talos.dev/schematics
+#
+# Optional extensions to add when needed:
+#   - siderolabs/intel-ucode or siderolabs/amd-ucode (CPU microcode)
+#   - siderolabs/iscsi-tools and siderolabs/util-linux-tools (if running Longhorn)
+customization:
+  systemExtensions:
+    officialExtensions:
+      - siderolabs/nonfree-kmod-nvidia-lts
+      - siderolabs/nvidia-container-toolkit-lts

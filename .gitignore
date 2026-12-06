@@ -4,4 +4,6 @@ kubeconfig
 secrets.yaml
 controlplane.yaml
 worker.yaml
+out/
+__pycache__/
 .DS_Store

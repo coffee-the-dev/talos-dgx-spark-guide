@@ -1,15 +1,15 @@
-# DGX Spark (GB10, arm64) - REQUIRED profile.
-# Talos documents that Grace Blackwell (GB10) arm64 needs the proprietary
-# NVIDIA driver; the open-modules image stalls the kernel during boot on
-# this hardware (verified on spark-0, 2026-09-25).
+# DGX Spark (GB10, arm64) required schematic for stock 4 KiB Talos kernels.
+# Grace Blackwell (GB10) arm64 requires the proprietary NVIDIA driver on stock
+# Talos; the open-modules image stalls the kernel during boot on CPU 0.
 # Proprietary 580 LTS kmod + container toolkit.
 # Schematic ID: 2c3e2f033ecf0565e7700c66011e47fc3f0c68a83b6b76afd5fb8d106e8fb052
 customization:
   extraKernelArgs:
     - arm64.nobti
-    # DGX OS sets this. Without it every PCIe device stays at MaxPayload
-    # 128 B (DGX OS: 512 B) and each ConnectX-7 root tops out near 96 Gb/s
-    # in NCCL all-reduce instead of ~110. See docs/02-talos-image.md.
+    # DGX OS sets this flag. Without it, PCIe devices stay at 128 B MaxPayload
+    # (DGX OS uses 512 B) and each ConnectX-7 root caps near 96 Gb/s in NCCL
+    # all-reduce (compared with ~110 Gb/s per rail with pcie_bus_safe).
+    # See docs/03-talos-images-and-drivers.md and docs/case-study-dgx-spark.md.
     - pci=pcie_bus_safe
   systemExtensions:
     officialExtensions:

@@ -53,7 +53,7 @@ def sync_once():
     with open(tmp, "w") as f:
         json.dump(status, f, indent=2)
     os.replace(tmp, STATUS)
-    # Linux ru_maxrss is KiB. This measures process RSS, not filesystem cache.
+    # Linux ru_maxrss is KiB. This measures process RSS, separate from filesystem cache.
     print(f"cycle finished: ok={ok} peak_rss_kib="
           f"{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}", flush=True)
     return ok

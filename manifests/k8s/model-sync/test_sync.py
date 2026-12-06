@@ -1,4 +1,4 @@
-"""Offline lifecycle tests; cold-download acceptance runs separately on each Spark."""
+"""Offline lifecycle tests; cold-download acceptance runs separately on each GPU node."""
 import importlib.util
 import json
 import os
